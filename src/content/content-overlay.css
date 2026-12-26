@@ -1,0 +1,127 @@
+/*
+ * Styles strictement scopés aux overlays de cartes vidéo injectés sur TikTok.
+ * Toute l'interface Vue 3 (barre d'outils, modales, toasts) vit dans un Shadow DOM séparé.
+ */
+
+.tikclean-card-relative {
+  position: relative !important;
+}
+
+/* Masque visuellement une carte dont le retrait a été confirmé par TikTok
+   sans supprimer le nœud DOM géré par React (évite les erreurs de réconciliation). */
+.tikclean-card-removed-hidden {
+  display: none !important;
+}
+
+.tikclean-card-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  box-sizing: border-box;
+}
+
+.tikclean-card-overlay--interactive {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.tikclean-card-overlay--interactive:hover {
+  background-color: rgba(18, 19, 23, 0.24);
+  border-color: rgba(254, 44, 85, 0.55);
+}
+
+.tikclean-card-overlay--selected {
+  background-color: rgba(254, 44, 85, 0.22) !important;
+  border-color: #fe2c55 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.tikclean-card-overlay--removing {
+  background-color: rgba(18, 19, 23, 0.45);
+  border-color: #f59e0b;
+}
+
+.tikclean-card-overlay--removed {
+  background-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.75);
+}
+
+.tikclean-card-overlay--failed {
+  background-color: rgba(244, 63, 94, 0.2);
+  border-color: rgba(244, 63, 94, 0.85);
+}
+
+.tikclean-card-checkbox {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background-color: rgba(18, 19, 23, 0.65);
+  color: transparent;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.tikclean-card-checkbox[hidden] {
+  display: none !important;
+}
+
+.tikclean-card-checkbox:hover {
+  transform: scale(1.06);
+}
+
+.tikclean-card-checkbox svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tikclean-card-checkbox--checked {
+  background-color: #fe2c55;
+  border-color: #fe2c55;
+  color: #ffffff;
+}
+
+.tikclean-card-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.tikclean-card-badge[hidden] {
+  display: none !important;
+}
+
+.tikclean-card-badge--removed {
+  background-color: #059669;
+}
+
+.tikclean-card-badge--removing {
+  background-color: #d97706;
+}
+
+.tikclean-card-badge--failed {
+  background-color: #e11d48;
+}
+
