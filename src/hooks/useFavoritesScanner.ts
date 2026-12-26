@@ -9,7 +9,7 @@ import {
   type MaybeRefOrGetter,
   type Ref
 } from "vue";
-import { CardOverlayManager } from "@/services/cardOverlayManager";
+import { CardOverlayManager, type OverlayToggleOptions } from "@/services/cardOverlayManager";
 import {
   extractFavoriteCards,
   getFavoritesContext,
@@ -28,7 +28,13 @@ export interface UseFavoritesScannerParams {
   selectedIds: MaybeRefOrGetter<ReadonlySet<string>>;
   /** Empêche de vider l'index pendant qu'un lot ouvre temporairement une modale vidéo/photo. */
   preserveDuringBatch?: MaybeRefOrGetter<boolean>;
-  onToggleSelect: (videoId: string) => void;
+  onToggleSelect: (videoId: string, options?: OverlayToggleOptions) => void;
+  onDragRange: (
+    startId: string,
+    endId: string,
+    shouldSelect: boolean,
+    baseIds: ReadonlySet<string>
+  ) => void;
 }
 
 export interface UseFavoritesScannerReturn {
@@ -92,7 +98,8 @@ export function useFavoritesScanner(
       selectionMode: toValue(params.selectionMode),
       selectedIds: toValue(params.selectedIds),
       statuses: statusesMap.value,
-      onToggleSelect: params.onToggleSelect
+      onToggleSelect: params.onToggleSelect,
+      onDragRange: params.onDragRange
     });
   };
 

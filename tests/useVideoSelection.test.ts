@@ -66,5 +66,39 @@ describe("useVideoSelection (Vue 3 composable)", () => {
       scope.stop();
     }
   });
+
+  it("sélectionne et ajuste une plage par glisser (baseIds) et via Shift + clic", () => {
+    const scope = effectScope();
+    const videos = ref<FavoriteVideo[]>([
+      createVideo("1"),
+      createVideo("2"),
+      createVideo("3", "removed"),
+      createVideo("4"),
+      createVideo("5")
+    ]);
+
+    const selection = scope.run(() => useVideoSelection(videos))!;
+
+    try {
+      // Shift + clic : sélectionne de "1" à "4" (en ignorant "3" retirée).
+      selection.toggleVideo("1");
+      selection.toggleVideo("4", { shiftKey: true });
+      expect(Array.from(selection.selectedIds.value)).toEqual(["1", "2", "4"]);
+
+      // Simulation d'un glisser depuis "2" jusqu'à "5" puis retour arrière sur "4".
+      const baseIds = new Set<string>(["1"]);
+      selection.selectRange("2", "5", true, baseIds);
+      expect(Array.from(selection.selectedIds.value)).toEqual(["1", "2", "4", "5"]);
+
+      selection.selectRange("2", "4", true, baseIds);
+      expect(Array.from(selection.selectedIds.value)).toEqual(["1", "2", "4"]);
+
+      // Glisser inverse (désélection de plage).
+      selection.selectRange("2", "4", false, selection.selectedIds.value);
+      expect(Array.from(selection.selectedIds.value)).toEqual(["1"]);
+    } finally {
+      scope.stop();
+    }
+  });
 });
 

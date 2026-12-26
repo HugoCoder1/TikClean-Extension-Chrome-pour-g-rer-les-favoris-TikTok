@@ -13,13 +13,15 @@ import {
   Square,
   X
 } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import type { FailedVideoEntry, RemovalProgress } from "@/types/removal";
-import { formatVideoCount, truncateText } from "@/utils/format";
+import { SETTINGS_BOUNDS } from "@/types/settings";
+import { formatDuration, formatVideoCount, truncateText } from "@/utils/format";
 
 const props = defineProps<{
   progress: RemovalProgress;
   failures: readonly FailedVideoEntry[];
+  delayMs: number;
 }>();
 
 const emit = defineEmits<{
@@ -28,10 +30,41 @@ const emit = defineEmits<{
   stop: [];
   closeSummary: [];
   refreshPage: [];
+  increaseDelay: [];
   selectFailedVideos: [videoIds: string[]];
 }>();
 
 const showFailures = ref(true);
+const pausedSeconds = ref(0);
+let pauseTimerId: number | null = null;
+
+const stopPauseTimer = (): void => {
+  if (pauseTimerId !== null) {
+    window.clearInterval(pauseTimerId);
+    pauseTimerId = null;
+  }
+  pausedSeconds.value = 0;
+};
+
+watch(
+  () => props.progress.phase,
+  (phase) => {
+    if (phase === "paused") {
+      if (pauseTimerId === null) {
+        pauseTimerId = window.setInterval(() => {
+          pausedSeconds.value += 1;
+        }, 1000);
+      }
+    } else {
+      stopPauseTimer();
+    }
+  },
+  { immediate: true }
+);
+
+onUnmounted(() => {
+  stopPauseTimer();
+});
 
 const isRunning = computed(() => props.progress.phase === "running");
 const isPaused = computed(() => props.progress.phase === "paused");
@@ -130,9 +163,23 @@ const remainingCount = computed(() =>
 
     <div
       v-if="isPaused && progress.pauseReason"
-      class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+      class="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
     >
-      {{ progress.pauseReason }}
+      <p>{{ progress.pauseReason }}</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/70 pt-1.5 dark:border-amber-500/20">
+        <span>
+          En pause : <strong>{{ pausedSeconds }} s</strong> · Délai :
+          <strong>{{ formatDuration(delayMs) }}</strong>
+        </span>
+        <button
+          type="button"
+          :disabled="delayMs >= SETTINGS_BOUNDS.MAX_DELAY_MS"
+          class="rounded-md bg-amber-600/15 px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-600/25 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-amber-400/20 dark:text-amber-100 dark:hover:bg-amber-400/30"
+          @click="emit('increaseDelay')"
+        >
+          +1 s délai
+        </button>
+      </div>
     </div>
 
     <p

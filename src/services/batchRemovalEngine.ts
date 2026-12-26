@@ -34,6 +34,12 @@ export class BatchRemovalEngine {
   private pauseReason: string | null = null;
   private resumeResolver: (() => void) | null = null;
   private running = false;
+  private activeDelayMs = 1800;
+  private activeQueue: FavoriteVideo[] = [];
+  private queuedIds = new Set<string>();
+  private activeAlreadyRemovedIds: ReadonlySet<string> = new Set();
+  private activeProgress: RemovalProgress | null = null;
+  private activeEmitProgress: (() => void) | null = null;
 
   public constructor(driver: FavoriteRemovalDriver) {
     this.driver = driver;
@@ -41,6 +47,49 @@ export class BatchRemovalEngine {
 
   public isRunning(): boolean {
     return this.running;
+  }
+
+  /** Retourne les identifiants actuellement présents dans la file du lot en cours. */
+  public getQueuedIds(): ReadonlySet<string> {
+    return this.queuedIds;
+  }
+
+  /**
+   * Ajoute dynamiquement de nouvelles vidéos à la file d'attente du lot en cours.
+   * Les vidéos déjà en file, déjà retirées ou en doublon sont ignorées automatiquement.
+   */
+  public enqueue(videos: readonly FavoriteVideo[]): number {
+    if (!this.running || this.abortController?.signal.aborted || !this.activeProgress) {
+      return 0;
+    }
+
+    let added = 0;
+    for (const video of videos) {
+      if (
+        this.queuedIds.has(video.id) ||
+        this.activeAlreadyRemovedIds.has(video.id) ||
+        video.status === "removed"
+      ) {
+        continue;
+      }
+      this.queuedIds.add(video.id);
+      this.activeQueue.push(video);
+      added += 1;
+    }
+
+    if (added > 0) {
+      this.activeProgress.total = this.activeQueue.length;
+      this.activeEmitProgress?.();
+    }
+
+    return added;
+  }
+
+  /** Met à jour le délai entre deux vidéos à la volée (ex. après une pause HTTP 429). */
+  public setDelayMs(delayMs: number): void {
+    if (Number.isFinite(delayMs) && delayMs >= 0) {
+      this.activeDelayMs = Math.round(delayMs);
+    }
   }
 
   /** Met le lot courant en pause entre deux vidéos (ou immédiatement si en attente). */
@@ -90,6 +139,7 @@ export class BatchRemovalEngine {
     this.running = true;
     this.isPaused = false;
     this.pauseReason = null;
+    this.activeDelayMs = options.delayMs;
     this.abortController = new AbortController();
     const { signal } = this.abortController;
 
@@ -103,9 +153,13 @@ export class BatchRemovalEngine {
     const startedAt = Date.now();
     const failures: FailedVideoEntry[] = [];
 
+    this.activeQueue = [...queue];
+    this.queuedIds = new Set(queue.map((video) => video.id));
+    this.activeAlreadyRemovedIds = options.alreadyRemovedIds;
+
     const progress: RemovalProgress = {
       phase: "running",
-      total: queue.length,
+      total: this.activeQueue.length,
       processed: 0,
       succeeded: 0,
       failed: 0,
@@ -120,13 +174,16 @@ export class BatchRemovalEngine {
       options.onProgress({ ...progress });
     };
 
+    this.activeProgress = progress;
+    this.activeEmitProgress = emitProgress;
+
     emitProgress();
 
     let stoppedEarly = false;
 
     try {
-      for (let index = 0; index < queue.length; index += 1) {
-        const video = queue[index];
+      for (let index = 0; index < this.activeQueue.length; index += 1) {
+        const video = this.activeQueue[index];
         if (!video) {
           continue;
         }
@@ -205,7 +262,7 @@ export class BatchRemovalEngine {
         emitProgress();
 
         // Applique le délai configurable entre deux opérations consécutives.
-        const isLast = index === queue.length - 1;
+        const isLast = index === this.activeQueue.length - 1;
         if (!isLast && !signal.aborted) {
           await this.waitIfPaused(progress, emitProgress, signal);
           if (signal.aborted) {
@@ -213,7 +270,7 @@ export class BatchRemovalEngine {
             break;
           }
           try {
-            await sleep(options.delayMs, signal);
+            await sleep(this.activeDelayMs, signal);
           } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") {
               stoppedEarly = true;
@@ -235,11 +292,18 @@ export class BatchRemovalEngine {
       emitProgress();
     }
 
+    const totalRequested = this.activeQueue.length;
+    this.activeQueue = [];
+    this.queuedIds = new Set();
+    this.activeAlreadyRemovedIds = new Set();
+    this.activeProgress = null;
+    this.activeEmitProgress = null;
+
     return {
       id: `session_${startedAt}_${Math.random().toString(36).slice(2, 8)}`,
       startedAt,
       finishedAt: progress.finishedAt ?? Date.now(),
-      totalRequested: queue.length,
+      totalRequested,
       succeededCount: progress.succeeded,
       failedCount: progress.failed,
       stoppedEarly,

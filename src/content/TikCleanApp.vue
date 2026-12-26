@@ -9,18 +9,25 @@ import { useFavoritesScanner } from "@/hooks/useFavoritesScanner";
 import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { useSettings } from "@/hooks/useSettings";
 import { useToast } from "@/hooks/useToast";
-import { useVideoSelection } from "@/hooks/useVideoSelection";
+import { useVideoSelection, type ToggleVideoOptions } from "@/hooks/useVideoSelection";
 import { isExtensionContextValid } from "@/services/storageService";
 import type { ActiveTabState, MessageResponse, RuntimeMessage } from "@/types/messages";
 import type { SessionSummary } from "@/types/removal";
+import { SETTINGS_BOUNDS } from "@/types/settings";
 import { formatVideoCount } from "@/utils/format";
 
-const { settings } = useSettings();
+const { settings, updateSettings } = useSettings();
 const resolvedTheme = useResolvedTheme(() => settings.value.theme);
 const { toasts, pushToast, dismissToast } = useToast();
 
 const confirmOpen = ref(false);
-let toggleVideoHandler: (videoId: string) => void = () => undefined;
+let toggleVideoHandler: (videoId: string, options?: ToggleVideoOptions) => void = () => undefined;
+let dragRangeHandler: (
+  startId: string,
+  endId: string,
+  shouldSelect: boolean,
+  baseIds: ReadonlySet<string>
+) => void = () => undefined;
 
 const selectionModeRef = ref(false);
 const selectedIdsRef = shallowRef<ReadonlySet<string>>(new Set());
@@ -31,11 +38,14 @@ const scanner = useFavoritesScanner({
   selectionMode: () => selectionModeRef.value,
   selectedIds: () => selectedIdsRef.value,
   preserveDuringBatch: () => isBatchActiveRef.value,
-  onToggleSelect: (videoId) => toggleVideoHandler(videoId)
+  onToggleSelect: (videoId, options) => toggleVideoHandler(videoId, options),
+  onDragRange: (startId, endId, shouldSelect, baseIds) =>
+    dragRangeHandler(startId, endId, shouldSelect, baseIds)
 });
 
 const selection = useVideoSelection(scanner.videos);
 toggleVideoHandler = selection.toggleVideo;
+dragRangeHandler = selection.selectRange;
 
 watch(selection.selectionMode, (value) => {
   selectionModeRef.value = value;
@@ -200,6 +210,37 @@ const handleRefreshPage = (): void => {
   window.location.reload();
 };
 
+const handleIncreaseDelay = (): void => {
+  const nextDelay = Math.min(SETTINGS_BOUNDS.MAX_DELAY_MS, settings.value.delayMs + 1000);
+  if (nextDelay === settings.value.delayMs) {
+    return;
+  }
+  void updateSettings({ delayMs: nextDelay });
+};
+
+const pendingEnqueueVideos = computed(() => {
+  if (!batch.isRunning.value) {
+    return [];
+  }
+  return selection.selectedVideos.value.filter(
+    (video) =>
+      video.verifiedInFavoritesGrid &&
+      video.status !== "removed" &&
+      !batch.queuedIds.value.has(video.id)
+  );
+});
+
+const handleEnqueueSelected = (): void => {
+  const added = batch.enqueueVideos(pendingEnqueueVideos.value);
+  if (added > 0) {
+    pushToast({
+      variant: "info",
+      title: "Ajouté au lot en cours",
+      description: `${formatVideoCount(added)} ajoutée${added > 1 ? "s" : ""} à la file d'attente.`
+    });
+  }
+};
+
 const showToolbar = computed(() => settings.value.enabled && scanner.isFavoritesView.value);
 const showOverlayShell = computed(
   () =>
@@ -225,6 +266,7 @@ const themeClass = computed(() => (resolvedTheme.value === "dark" ? "dark" : "")
         :loading-more="scanner.loadingMore.value"
         :reached-end="scanner.reachedEnd.value"
         :is-batch-running="batch.isRunning.value"
+        :pending-enqueue-count="pendingEnqueueVideos.length"
         :confirm-before-remove="settings.confirmBeforeRemove"
         @toggle-selection-mode="selection.toggleSelectionMode"
         @select-all="selection.selectAll"
@@ -233,6 +275,7 @@ const themeClass = computed(() => (resolvedTheme.value === "dark" ? "dark" : "")
         @load-more="handleLoadMore"
         @request-remove="confirmOpen = true"
         @quick-confirmed-remove="handleConfirmedRemoval"
+        @enqueue-selected="handleEnqueueSelected"
         @open-options="handleOpenOptions"
       />
 
@@ -249,11 +292,13 @@ const themeClass = computed(() => (resolvedTheme.value === "dark" ? "dark" : "")
       <RemovalProgressPanel
         :progress="batch.progress.value"
         :failures="batch.failures.value"
+        :delay-ms="settings.delayMs"
         @pause="batch.pauseBatch"
         @resume="batch.resumeBatch"
         @stop="batch.stopBatch"
         @close-summary="batch.resetSummary"
         @refresh-page="handleRefreshPage"
+        @increase-delay="handleIncreaseDelay"
         @select-failed-videos="handleSelectFailedVideos"
       />
 

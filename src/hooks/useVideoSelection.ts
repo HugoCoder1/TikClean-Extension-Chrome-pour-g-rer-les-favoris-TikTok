@@ -1,6 +1,11 @@
 import { computed, ref, shallowRef, toValue, watch, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
 import type { FavoriteVideo } from "@/types/video";
 
+export interface ToggleVideoOptions {
+  /** Si true, sélectionne la plage complète depuis la dernière carte cliquée (Shift + clic). */
+  shiftKey?: boolean;
+}
+
 export interface UseVideoSelectionReturn {
   selectionMode: Ref<boolean>;
   selectedIds: Ref<Set<string>>;
@@ -10,7 +15,13 @@ export interface UseVideoSelectionReturn {
   allSelectableSelected: ComputedRef<boolean>;
   setSelectionMode: (active: boolean) => void;
   toggleSelectionMode: () => void;
-  toggleVideo: (videoId: string) => void;
+  toggleVideo: (videoId: string, options?: ToggleVideoOptions) => void;
+  selectRange: (
+    startId: string,
+    endId: string,
+    shouldSelect: boolean,
+    baseIds?: ReadonlySet<string>
+  ) => void;
   selectAll: () => void;
   deselectAll: () => void;
   invertSelection: () => void;
@@ -22,6 +33,7 @@ export interface UseVideoSelectionReturn {
  * Composable Vue 3 gérant la sélection multiple des vidéos favorites vérifiées.
  *
  * - Exclut automatiquement les vidéos déjà retirées ou non vérifiées dans la grille Favoris.
+ * - Prend en charge la sélection par plage (glisser comme Photos sur iPhone + Shift + clic).
  * - Préserve intégralement les sélections en cours lors du chargement infini de nouvelles vidéos.
  */
 export function useVideoSelection(
@@ -29,6 +41,7 @@ export function useVideoSelection(
 ): UseVideoSelectionReturn {
   const selectionMode = ref(false);
   const selectedIds = shallowRef<Set<string>>(new Set());
+  const lastToggledId = ref<string | null>(null);
 
   const selectableVideos = computed(() =>
     toValue(videosSource).filter(
@@ -61,16 +74,63 @@ export function useVideoSelection(
 
   const setSelectionMode = (active: boolean): void => {
     selectionMode.value = active;
+    if (!active) {
+      lastToggledId.value = null;
+    }
   };
 
   const toggleSelectionMode = (): void => {
-    selectionMode.value = !selectionMode.value;
+    setSelectionMode(!selectionMode.value);
   };
 
-  const toggleVideo = (videoId: string): void => {
+  /**
+   * Applique une sélection ou désélection sur la plage ordonnée `[startId, endId]`.
+   * Passer `baseIds` (instantané avant le début du glisser) permet de réduire la plage
+   * en revenant en arrière pendant le glisser, exactement comme dans l'app Photos d'iOS.
+   */
+  const selectRange = (
+    startId: string,
+    endId: string,
+    shouldSelect: boolean,
+    baseIds?: ReadonlySet<string>
+  ): void => {
+    const ordered = selectableVideos.value;
+    const startIndex = ordered.findIndex((video) => video.id === startId);
+    const endIndex = ordered.findIndex((video) => video.id === endId);
+    if (startIndex === -1 || endIndex === -1) {
+      return;
+    }
+
+    const from = Math.min(startIndex, endIndex);
+    const to = Math.max(startIndex, endIndex);
+    const next = new Set<string>(baseIds ?? selectedIds.value);
+
+    for (let i = from; i <= to; i += 1) {
+      const video = ordered[i];
+      if (!video) {
+        continue;
+      }
+      if (shouldSelect) {
+        next.add(video.id);
+      } else {
+        next.delete(video.id);
+      }
+    }
+
+    selectedIds.value = next;
+    lastToggledId.value = endId;
+  };
+
+  const toggleVideo = (videoId: string, options?: ToggleVideoOptions): void => {
     if (!selectableIdSet.value.has(videoId)) {
       return;
     }
+
+    if (options?.shiftKey && lastToggledId.value && selectableIdSet.value.has(lastToggledId.value)) {
+      selectRange(lastToggledId.value, videoId, true);
+      return;
+    }
+
     const next = new Set(selectedIds.value);
     if (next.has(videoId)) {
       next.delete(videoId);
@@ -78,6 +138,7 @@ export function useVideoSelection(
       next.add(videoId);
     }
     selectedIds.value = next;
+    lastToggledId.value = videoId;
   };
 
   const selectAll = (): void => {
@@ -86,6 +147,7 @@ export function useVideoSelection(
 
   const deselectAll = (): void => {
     selectedIds.value = new Set();
+    lastToggledId.value = null;
   };
 
   const invertSelection = (): void => {
@@ -136,6 +198,7 @@ export function useVideoSelection(
     setSelectionMode,
     toggleSelectionMode,
     toggleVideo,
+    selectRange,
     selectAll,
     deselectAll,
     invertSelection,

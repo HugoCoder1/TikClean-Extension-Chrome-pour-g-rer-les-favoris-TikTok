@@ -1,4 +1,4 @@
-import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
+import { computed, ref, shallowRef, toValue, watch, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
 import { BatchRemovalEngine } from "@/services/batchRemovalEngine";
 import { TikTokSilentRemovalDriver } from "@/services/silentRemovalDriver";
 import { appendSessionSummary } from "@/services/storageService";
@@ -42,9 +42,11 @@ export interface UseBatchRemovalParams {
 export interface UseBatchRemovalReturn {
   progress: Ref<RemovalProgress>;
   failures: Ref<FailedVideoEntry[]>;
+  queuedIds: Ref<Set<string>>;
   isRunning: ComputedRef<boolean>;
   isPaused: ComputedRef<boolean>;
   startBatch: (videos: readonly FavoriteVideo[]) => Promise<SessionSummary | null>;
+  enqueueVideos: (videos: readonly FavoriteVideo[]) => number;
   pauseBatch: () => void;
   resumeBatch: () => void;
   stopBatch: () => void;
@@ -59,6 +61,7 @@ export interface UseBatchRemovalReturn {
 export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalReturn {
   const progress = ref<RemovalProgress>(createInitialProgress());
   const failures = ref<FailedVideoEntry[]>([]);
+  const queuedIds = shallowRef<Set<string>>(new Set());
 
   const silentDriver = new TikTokSilentRemovalDriver();
   const nativeDriver = new TikTokNativeActionDriver();
@@ -74,6 +77,13 @@ export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalR
   };
 
   const engine = new BatchRemovalEngine(activeDriver);
+
+  watch(
+    () => toValue(params.delayMs),
+    (nextDelay) => {
+      engine.setDelayMs(nextDelay);
+    }
+  );
 
   const startBatch = async (
     videos: readonly FavoriteVideo[]
@@ -91,6 +101,7 @@ export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalR
       maxBatchSize: toValue(params.maxBatchSize),
       onProgress: (nextProgress) => {
         progress.value = nextProgress;
+        queuedIds.value = new Set(engine.getQueuedIds());
       },
       onVideoStatus: params.onVideoStatus,
       onVideoRemoved: params.onVideoRemoved,
@@ -98,6 +109,8 @@ export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalR
         failures.value = [...failures.value, entry];
       }
     });
+
+    queuedIds.value = new Set();
 
     try {
       await appendSessionSummary(summary);
@@ -107,6 +120,14 @@ export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalR
 
     params.onSessionComplete(summary);
     return summary;
+  };
+
+  const enqueueVideos = (videos: readonly FavoriteVideo[]): number => {
+    const added = engine.enqueue(videos);
+    if (added > 0) {
+      queuedIds.value = new Set(engine.getQueuedIds());
+    }
+    return added;
   };
 
   const pauseBatch = (): void => {
@@ -144,9 +165,11 @@ export function useBatchRemoval(params: UseBatchRemovalParams): UseBatchRemovalR
   return {
     progress,
     failures,
+    queuedIds,
     isRunning,
     isPaused,
     startBatch,
+    enqueueVideos,
     pauseBatch,
     resumeBatch,
     stopBatch,

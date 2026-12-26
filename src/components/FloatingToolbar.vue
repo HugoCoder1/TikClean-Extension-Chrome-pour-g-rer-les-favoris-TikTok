@@ -2,6 +2,7 @@
 import {
   CheckSquare,
   Download,
+  ListPlus,
   Loader2,
   MousePointerClick,
   RefreshCw,
@@ -22,6 +23,7 @@ const props = defineProps<{
   loadingMore: boolean;
   reachedEnd: boolean;
   isBatchRunning: boolean;
+  pendingEnqueueCount: number;
   confirmBeforeRemove: boolean;
 }>();
 
@@ -33,6 +35,7 @@ const emit = defineEmits<{
   loadMore: [];
   requestRemove: [];
   quickConfirmedRemove: [];
+  enqueueSelected: [];
   openOptions: [];
 }>();
 
@@ -206,6 +209,18 @@ const handleRemoveClick = (): void => {
       <!-- Groupe droit : action principale + paramètres -->
       <div class="flex items-center gap-1.5">
         <button
+          v-if="isBatchRunning && pendingEnqueueCount > 0"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-700 active:scale-[0.98]"
+          title="Ajouter les nouvelles vidéos sélectionnées à la file du lot en cours"
+          @click="emit('enqueueSelected')"
+        >
+          <ListPlus class="h-3.5 w-3.5" />
+          <span>Ajouter au lot ({{ pendingEnqueueCount }})</span>
+        </button>
+
+        <button
+          v-else
           type="button"
           :disabled="isBatchRunning || selectedCount === 0"
           class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"

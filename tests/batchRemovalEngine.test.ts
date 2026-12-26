@@ -138,6 +138,46 @@ describe("BatchRemovalEngine", () => {
     expect(summary.succeededCount).toBe(0);
     expect(driver.removeFavoriteVideo).toHaveBeenCalledTimes(1);
   });
+
+  it("ajoute dynamiquement de nouvelles vidéos à la file en cours via enqueue() sans doublon", async () => {
+    const engineRef: { instance: BatchRemovalEngine | null } = { instance: null };
+    let addedCount = -1;
+
+    const driver: FavoriteRemovalDriver = {
+      removeFavoriteVideo: vi.fn(async (videoId: string): Promise<SingleRemovalResult> => {
+        if (videoId === "1") {
+          // Tente d'ajouter "2" (déjà en file), "99" (déjà retirée), "3" et "4" (nouvelles).
+          addedCount = engineRef.instance?.enqueue([
+            makeVideo("2"),
+            makeVideo("99"),
+            makeVideo("3"),
+            makeVideo("4")
+          ]) ?? 0;
+        }
+        return { videoId, success: true };
+      })
+    };
+
+    const engine = new BatchRemovalEngine(driver);
+    engineRef.instance = engine;
+
+    const summary = await engine.run({
+      videos: [makeVideo("1"), makeVideo("2")],
+      alreadyRemovedIds: new Set(["99"]),
+      delayMs: 5,
+      maxBatchSize: 10,
+      onProgress: () => undefined,
+      onVideoStatus: () => undefined,
+      onVideoRemoved: () => undefined,
+      onFailure: () => undefined
+    });
+
+    expect(addedCount).toBe(2);
+    expect(summary.totalRequested).toBe(4);
+    expect(summary.succeededCount).toBe(4);
+    expect(summary.failedCount).toBe(0);
+    expect(driver.removeFavoriteVideo).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("sanitizeSettings", () => {

@@ -27,6 +27,15 @@
 .tikclean-card-overlay--interactive {
   pointer-events: auto;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+body.tikclean-drag-selecting,
+body.tikclean-drag-selecting * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 .tikclean-card-overlay--interactive:hover {
