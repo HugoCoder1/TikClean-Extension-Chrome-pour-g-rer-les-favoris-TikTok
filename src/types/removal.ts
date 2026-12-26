@@ -11,6 +11,7 @@ export type RemovalErrorCode =
   | "FAVORITE_BUTTON_NOT_FOUND"
   | "STATE_UNVERIFIABLE"
   | "TOGGLE_NOT_CONFIRMED"
+  | "RATE_LIMITED"
   | "CAPTCHA_DETECTED"
   | "STOPPED_BY_USER"
   | "UNEXPECTED_ERROR";
@@ -44,6 +45,8 @@ export interface RemovalProgress {
   failed: number;
   currentVideoId: string | null;
   pauseReason: string | null;
+  /** Secondes restantes avant reprise automatique suite à un HTTP 429 (`null` si pause manuelle). */
+  cooldownRemainingSec: number | null;
   startedAt: number | null;
   finishedAt: number | null;
   /** Nombre de vidéos écartées du lot courant car la limite `maxBatchSize` a été atteinte. */

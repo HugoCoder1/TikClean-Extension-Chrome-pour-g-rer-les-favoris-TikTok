@@ -178,6 +178,48 @@ describe("BatchRemovalEngine", () => {
     expect(summary.failedCount).toBe(0);
     expect(driver.removeFavoriteVideo).toHaveBeenCalledTimes(4);
   });
+
+  it("met en pause de récupération automatique sur RATE_LIMITED puis reprend tout seul", async () => {
+    let attempts = 0;
+    const cooldownValues: Array<number | null> = [];
+
+    const driver: FavoriteRemovalDriver = {
+      removeFavoriteVideo: vi.fn(async (videoId: string): Promise<SingleRemovalResult> => {
+        if (videoId === "10" && attempts === 0) {
+          attempts += 1;
+          return {
+            videoId,
+            success: false,
+            errorCode: "RATE_LIMITED",
+            errorMessage: "HTTP 429"
+          };
+        }
+        return { videoId, success: true };
+      })
+    };
+
+    const engine = new BatchRemovalEngine(driver);
+    const summary = await engine.run({
+      videos: [makeVideo("10")],
+      alreadyRemovedIds: new Set(),
+      delayMs: 5,
+      maxBatchSize: 10,
+      rateLimitCooldownSec: 1,
+      onProgress: (p) => {
+        if (p.cooldownRemainingSec !== null) {
+          cooldownValues.push(p.cooldownRemainingSec);
+        }
+      },
+      onVideoStatus: () => undefined,
+      onVideoRemoved: () => undefined,
+      onFailure: () => undefined
+    });
+
+    expect(cooldownValues).toContain(1);
+    expect(summary.succeededCount).toBe(1);
+    expect(summary.failedCount).toBe(0);
+    expect(driver.removeFavoriteVideo).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("sanitizeSettings", () => {

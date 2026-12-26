@@ -12,11 +12,16 @@ export interface BatchRunOptions {
   alreadyRemovedIds: ReadonlySet<string>;
   delayMs: number;
   maxBatchSize: number;
+  /** Durée de pause automatique (en secondes) sur HTTP 429 avant reprise (défaut : 45 s). */
+  rateLimitCooldownSec?: number;
   onProgress: (progress: RemovalProgress) => void;
   onVideoStatus: (videoId: string, status: VideoProcessingStatus, errorMessage?: string) => void;
   onFailure: (entry: FailedVideoEntry) => void;
   onVideoRemoved: (videoId: string) => void;
 }
+
+const DEFAULT_RATE_LIMIT_COOLDOWN_SEC = 45;
+const MAX_CONSECUTIVE_RATE_LIMITS = 3;
 
 /**
  * Moteur d'orchestration de la suppression progressive des favoris.
@@ -165,6 +170,7 @@ export class BatchRemovalEngine {
       failed: 0,
       currentVideoId: null,
       pauseReason: null,
+      cooldownRemainingSec: null,
       startedAt,
       finishedAt: null,
       deferredByBatchLimit
@@ -180,6 +186,8 @@ export class BatchRemovalEngine {
     emitProgress();
 
     let stoppedEarly = false;
+    let consecutiveRateLimits = 0;
+    const cooldownSec = options.rateLimitCooldownSec ?? DEFAULT_RATE_LIMIT_COOLDOWN_SEC;
 
     try {
       for (let index = 0; index < this.activeQueue.length; index += 1) {
@@ -201,6 +209,7 @@ export class BatchRemovalEngine {
 
         progress.phase = "running";
         progress.pauseReason = null;
+        progress.cooldownRemainingSec = null;
         progress.currentVideoId = video.id;
         emitProgress();
 
@@ -213,6 +222,39 @@ export class BatchRemovalEngine {
           break;
         }
 
+        if (result.errorCode === "RATE_LIMITED") {
+          options.onVideoStatus(video.id, "idle");
+          consecutiveRateLimits += 1;
+
+          // Après plusieurs HTTP 429 consécutifs sans succès, repasse en pause manuelle.
+          if (consecutiveRateLimits > MAX_CONSECUTIVE_RATE_LIMITS) {
+            this.isPaused = true;
+            this.pauseReason =
+              "TikTok continue de limiter la cadence. Patientez quelques minutes puis cliquez sur Reprendre.";
+            progress.phase = "paused";
+            progress.pauseReason = this.pauseReason;
+            progress.cooldownRemainingSec = null;
+            emitProgress();
+            await this.waitIfPaused(progress, emitProgress, signal);
+            if (signal.aborted) {
+              stoppedEarly = true;
+              break;
+            }
+            consecutiveRateLimits = 0;
+            index -= 1;
+            continue;
+          }
+
+          await this.waitCooldown(cooldownSec, progress, emitProgress, signal);
+          if (signal.aborted) {
+            stoppedEarly = true;
+            break;
+          }
+          // Rejoue cette vidéo une fois la pause de récupération terminée.
+          index -= 1;
+          continue;
+        }
+
         if (result.errorCode === "CAPTCHA_DETECTED") {
           // Pause automatique sans compter la vidéo en échec définitif :
           // après validation manuelle du captcha, l'utilisateur pourra la retenter à la reprise.
@@ -223,6 +265,7 @@ export class BatchRemovalEngine {
             "Vérification TikTok détectée. Résolvez-la puis cliquez sur Reprendre.";
           progress.phase = "paused";
           progress.pauseReason = this.pauseReason;
+          progress.cooldownRemainingSec = null;
           emitProgress();
 
           await this.waitIfPaused(progress, emitProgress, signal);
@@ -235,6 +278,7 @@ export class BatchRemovalEngine {
           continue;
         }
 
+        consecutiveRateLimits = 0;
         progress.processed += 1;
 
         if (result.success) {
@@ -285,6 +329,7 @@ export class BatchRemovalEngine {
       progress.currentVideoId = null;
       progress.finishedAt = finishedAt;
       progress.pauseReason = null;
+      progress.cooldownRemainingSec = null;
       progress.phase = stoppedEarly ? "stopped" : "completed";
       this.running = false;
       this.isPaused = false;
@@ -309,6 +354,58 @@ export class BatchRemovalEngine {
       stoppedEarly,
       failures
     };
+  }
+
+  /**
+   * Pause automatique à compte à rebours suite à un HTTP 429 de TikTok.
+   * L'utilisateur peut interrompre le compte à rebours à tout moment avec `resume()` ou `stop()`.
+   */
+  private async waitCooldown(
+    totalSeconds: number,
+    progress: RemovalProgress,
+    emitProgress: () => void,
+    signal: AbortSignal
+  ): Promise<void> {
+    this.isPaused = true;
+    progress.phase = "paused";
+    progress.pauseReason =
+      "Pause de récupération (limite de cadence TikTok). Reprise automatique à la fin du compte à rebours.";
+
+    for (let remaining = Math.max(0, Math.ceil(totalSeconds)); remaining > 0; remaining -= 1) {
+      if (!this.isPaused || signal.aborted) {
+        break;
+      }
+      progress.cooldownRemainingSec = remaining;
+      emitProgress();
+
+      await new Promise<void>((resolve) => {
+        const timerId = window.setTimeout(() => {
+          cleanup();
+          resolve();
+        }, 1000);
+
+        const onWake = (): void => {
+          window.clearTimeout(timerId);
+          cleanup();
+          resolve();
+        };
+
+        const cleanup = (): void => {
+          signal.removeEventListener("abort", onWake);
+          if (this.resumeResolver === onWake) {
+            this.resumeResolver = null;
+          }
+        };
+
+        signal.addEventListener("abort", onWake, { once: true });
+        this.resumeResolver = onWake;
+      });
+    }
+
+    this.isPaused = false;
+    this.pauseReason = null;
+    progress.cooldownRemainingSec = null;
+    emitProgress();
   }
 
   private async waitIfPaused(

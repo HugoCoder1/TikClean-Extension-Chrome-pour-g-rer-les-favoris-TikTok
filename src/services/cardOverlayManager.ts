@@ -122,9 +122,12 @@ export class CardOverlayManager {
       }
 
       this.ensureCardHostPosition(cardElement);
-      cardElement.setAttribute(DOM_ATTRS.CARD_ID, video.id);
-      cardElement.setAttribute(DOM_ATTRS.CARD_STATUS, status);
-      cardElement.classList.toggle("tikclean-card-removed-hidden", status === "removed");
+      if (cardElement.getAttribute(DOM_ATTRS.CARD_ID) !== video.id) {
+        cardElement.setAttribute(DOM_ATTRS.CARD_ID, video.id);
+      }
+      if (cardElement.getAttribute(DOM_ATTRS.CARD_STATUS) !== status) {
+        cardElement.setAttribute(DOM_ATTRS.CARD_STATUS, status);
+      }
 
       const overlay = this.ensureOverlayElement(cardElement, video.id);
       this.updateOverlayState(overlay, {
@@ -376,11 +379,7 @@ export class CardOverlayManager {
   private detachFromCard(cardElement: HTMLElement): void {
     const existing = cardElement.querySelector(`:scope > [${DOM_ATTRS.CARD_OVERLAY}="true"]`);
     existing?.remove();
-    cardElement.classList.remove(
-      "tikclean-card-host",
-      "tikclean-card-relative",
-      "tikclean-card-removed-hidden"
-    );
+    cardElement.classList.remove("tikclean-card-host", "tikclean-card-relative");
     cardElement.removeAttribute(DOM_ATTRS.CARD_ID);
     cardElement.removeAttribute(DOM_ATTRS.CARD_STATUS);
     this.mountedCards.delete(cardElement);

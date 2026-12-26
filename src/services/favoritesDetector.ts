@@ -1,5 +1,5 @@
 import type { FavoriteVideo } from "@/types/video";
-import { parseTikTokVideoUrl } from "@/utils/async";
+import { parseTikTokVideoUrl, sleep, waitForCondition } from "@/utils/async";
 import {
   AUTHENTICATED_UI_SELECTORS,
   FAVORITES_ITEM_SELECTORS,
@@ -342,4 +342,44 @@ export function findFavoriteCardById(
 ): DetectedFavoriteCard | null {
   const cards = extractFavoriteCards(doc, loc);
   return cards.find((card) => card.video.id === videoId) ?? null;
+}
+
+/**
+ * Demande à TikTok de recharger nativement sa liste des favoris sans recharger toute la page :
+ * effectue un bref aller-retour sur un autre onglet du profil (`Vidéos` / `Aimées` -> `Favoris`),
+ * puis s'assure que le sous-onglet `#posts` est sélectionné.
+ */
+export async function refreshFavoritesTabNatively(doc: Document = document): Promise<boolean> {
+  const favoritesTab = queryFirstSelector<HTMLElement>(FAVORITES_TAB_SELECTORS, doc);
+  if (!favoritesTab) {
+    return false;
+  }
+
+  const alternateTab = queryFirstSelector<HTMLElement>(NON_FAVORITES_PROFILE_TAB_SELECTORS, doc);
+  if (!alternateTab) {
+    return false;
+  }
+
+  alternateTab.click();
+  await sleep(180);
+
+  const refreshedFavTab = queryFirstSelector<HTMLElement>(FAVORITES_TAB_SELECTORS, doc) ?? favoritesTab;
+  refreshedFavTab.click();
+
+  const restored = await waitForCondition(
+    () => {
+      const current = queryFirstSelector<HTMLElement>(FAVORITES_TAB_SELECTORS, doc);
+      return current?.getAttribute("aria-selected") === "true";
+    },
+    { timeoutMs: 3500, intervalMs: 120 }
+  );
+
+  if (restored) {
+    const postsSubTab = queryFirstSelector<HTMLElement>(FAVORITES_POSTS_SUBTAB_SELECTORS, doc);
+    if (postsSubTab && postsSubTab.getAttribute("aria-selected") === "false") {
+      postsSubTab.click();
+    }
+  }
+
+  return Boolean(restored);
 }

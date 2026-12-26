@@ -23,6 +23,7 @@ function createInitialProgress(): RemovalProgress {
     failed: 0,
     currentVideoId: null,
     pauseReason: null,
+    cooldownRemainingSec: null,
     startedAt: null,
     finishedAt: null,
     deferredByBatchLimit: 0

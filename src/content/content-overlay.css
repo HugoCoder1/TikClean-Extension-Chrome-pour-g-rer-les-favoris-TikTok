@@ -7,12 +7,6 @@
   position: relative !important;
 }
 
-/* Masque visuellement une carte dont le retrait a été confirmé par TikTok
-   sans supprimer le nœud DOM géré par React (évite les erreurs de réconciliation). */
-.tikclean-card-removed-hidden {
-  display: none !important;
-}
-
 .tikclean-card-overlay {
   position: absolute;
   inset: 0;
@@ -55,8 +49,9 @@ body.tikclean-drag-selecting * {
 }
 
 .tikclean-card-overlay--removed {
-  background-color: rgba(16, 185, 129, 0.2);
-  border-color: rgba(16, 185, 129, 0.75);
+  background-color: rgba(10, 12, 16, 0.72);
+  backdrop-filter: blur(2px);
+  border-color: rgba(16, 185, 129, 0.85);
 }
 
 .tikclean-card-overlay--failed {

@@ -244,15 +244,28 @@ export function useFavoritesScanner(
         rescanNow();
       }, TIMING.MUTATION_DEBOUNCE_MS);
 
+      const isOwnNode = (node: Node): boolean => {
+        if (!(node instanceof HTMLElement)) {
+          return false;
+        }
+        return (
+          node.id === DOM_ATTRS.ROOT_HOST_ID ||
+          node.hasAttribute(DOM_ATTRS.CARD_OVERLAY) ||
+          Boolean(node.closest(`[${DOM_ATTRS.CARD_OVERLAY}="true"]`))
+        );
+      };
+
       const observer = new MutationObserver((mutations) => {
         const hasExternalMutation = mutations.some((mutation) => {
-          const target = mutation.target;
-          if (target instanceof HTMLElement) {
-            if (
-              target.id === DOM_ATTRS.ROOT_HOST_ID ||
-              target.hasAttribute(DOM_ATTRS.CARD_OVERLAY) ||
-              target.closest(`[${DOM_ATTRS.CARD_OVERLAY}="true"]`)
-            ) {
+          if (isOwnNode(mutation.target)) {
+            return false;
+          }
+          if (mutation.type === "childList") {
+            const touchedNodes = [
+              ...Array.from(mutation.addedNodes),
+              ...Array.from(mutation.removedNodes)
+            ];
+            if (touchedNodes.length > 0 && touchedNodes.every(isOwnNode)) {
               return false;
             }
           }

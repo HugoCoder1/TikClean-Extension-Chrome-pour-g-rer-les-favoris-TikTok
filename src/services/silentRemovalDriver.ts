@@ -147,10 +147,10 @@ export class TikTokSilentRemovalDriver implements FavoriteRemovalDriver {
       return {
         videoId,
         success: false,
-        errorCode: "CAPTCHA_DETECTED",
+        errorCode: "RATE_LIMITED",
         errorMessage:
           response.errorMessage ??
-          "Cadence limitée ou vérification demandée par TikTok. Traitement mis en pause."
+          "TikTok limite temporairement la cadence. Pause de récupération en cours avant reprise automatique."
       };
     }
 

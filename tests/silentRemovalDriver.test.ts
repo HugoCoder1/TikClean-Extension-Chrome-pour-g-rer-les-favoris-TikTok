@@ -72,7 +72,7 @@ describe("TikTokSilentRemovalDriver", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("convertit une limitation de cadence (RATE_LIMITED) en CAPTCHA_DETECTED pour mettre le lot en pause", async () => {
+  it("retourne RATE_LIMITED pour déclencher une pause de récupération automatique", async () => {
     const itemId = "7720703716529163542";
     mountAuthenticatedFavoritesGrid(itemId);
 
@@ -87,7 +87,7 @@ describe("TikTokSilentRemovalDriver", () => {
     const result = await driver.removeFavoriteVideo(itemId);
 
     expect(result.success).toBe(false);
-    expect(result.errorCode).toBe("CAPTCHA_DETECTED");
+    expect(result.errorCode).toBe("RATE_LIMITED");
     expect(result.errorMessage).toContain("Cadence limitée");
   });
 

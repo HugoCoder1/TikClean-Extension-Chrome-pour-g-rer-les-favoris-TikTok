@@ -10,6 +10,7 @@ import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { useSettings } from "@/hooks/useSettings";
 import { useToast } from "@/hooks/useToast";
 import { useVideoSelection, type ToggleVideoOptions } from "@/hooks/useVideoSelection";
+import { refreshFavoritesTabNatively } from "@/services/favoritesDetector";
 import { isExtensionContextValid } from "@/services/storageService";
 import type { ActiveTabState, MessageResponse, RuntimeMessage } from "@/types/messages";
 import type { SessionSummary } from "@/types/removal";
@@ -55,8 +56,15 @@ watch(selection.selectedIds, (value) => {
 });
 
 const handleSessionComplete = (summary: SessionSummary): void => {
-  // Relance un scan propre une fois le lot terminé et l'onglet Favoris restauré.
-  scanner.rescanNow();
+  // Si au moins une vidéo a été retirée, demande à TikTok de recharger sa vraie liste
+  // en faisant un aller-retour rapide d'onglet (sans F5 ni clignotement pendant le lot).
+  if (summary.succeededCount > 0) {
+    void refreshFavoritesTabNatively().finally(() => {
+      scanner.rescanNow();
+    });
+  } else {
+    scanner.rescanNow();
+  }
 
   if (summary.stoppedEarly) {
     pushToast({
@@ -206,10 +214,6 @@ const handleOpenOptions = (): void => {
     .catch(() => undefined);
 };
 
-const handleRefreshPage = (): void => {
-  window.location.reload();
-};
-
 const handleIncreaseDelay = (): void => {
   const nextDelay = Math.min(SETTINGS_BOUNDS.MAX_DELAY_MS, settings.value.delayMs + 1000);
   if (nextDelay === settings.value.delayMs) {
@@ -297,7 +301,6 @@ const themeClass = computed(() => (resolvedTheme.value === "dark" ? "dark" : "")
         @resume="batch.resumeBatch"
         @stop="batch.stopBatch"
         @close-summary="batch.resetSummary"
-        @refresh-page="handleRefreshPage"
         @increase-delay="handleIncreaseDelay"
         @select-failed-videos="handleSelectFailedVideos"
       />
